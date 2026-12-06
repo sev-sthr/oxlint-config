@@ -23,17 +23,26 @@ export const noArrayFilterMapRule = defineRule({
     return {
       CallExpression(node) {
         const outer = arrayMethodTarget(node.callee);
-        if (outer === null || (outer.name !== "map" && outer.name !== "filter"))
+        if (
+          outer === null ||
+          (outer.name !== "map" && outer.name !== "filter")
+        ) {
           return;
+        }
         const innerCall = unwrapArrayExpression(outer.object);
-        if (innerCall.type !== "CallExpression") return;
+        if (innerCall.type !== "CallExpression") {
+          return;
+        }
         const inner = arrayMethodTarget(innerCall.callee);
         if (
           inner === null ||
           inner.name !== (outer.name === "map" ? "filter" : "map")
-        )
+        ) {
           return;
-        if (!isKnownArrayExpression(context.sourceCode, inner.object)) return;
+        }
+        if (!isKnownArrayExpression(context.sourceCode, inner.object)) {
+          return;
+        }
         context.report({
           node,
           messageId: "arrayFilterMap",

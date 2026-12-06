@@ -2,7 +2,7 @@ import type { ESTree } from "@oxlint/plugins";
 
 import { lexicalTypeParameterNames } from "./lexical-type-parameters.ts";
 
-type VisitorKeys = Readonly<Record<string, readonly string[]>>;
+type VisitorKeys = Readonly<Record<string, ReadonlyArray<string>>>;
 type TypeScope = ESTree.Node;
 
 type TypeBinding = {
@@ -22,8 +22,8 @@ export type TypeSubstitution = {
 export type TypeSubstitutions = ReadonlyMap<string, TypeSubstitution>;
 
 export type TypeAliasEnvironment = {
-  readonly aliases: readonly ESTree.TSTypeAliasDeclaration[];
-  readonly bindingsByName: ReadonlyMap<string, readonly TypeBinding[]>;
+  readonly aliases: ReadonlyArray<ESTree.TSTypeAliasDeclaration>;
+  readonly bindingsByName: ReadonlyMap<string, ReadonlyArray<TypeBinding>>;
   readonly visitorKeys: VisitorKeys;
 };
 
@@ -96,8 +96,8 @@ function declaredTypeBinding(node: ESTree.Node): {
 function collectTypeBindings(
   node: ESTree.Node,
   visitorKeys: VisitorKeys,
-  bindingsByName: Map<string, TypeBinding[]>,
-  aliases: ESTree.TSTypeAliasDeclaration[]
+  bindingsByName: Map<string, Array<TypeBinding>>,
+  aliases: Array<ESTree.TSTypeAliasDeclaration>
 ): void {
   const declared = declaredTypeBinding(node);
   if (declared !== null) {
@@ -115,7 +115,9 @@ function collectTypeBindings(
       collectTypeBindings(value, visitorKeys, bindingsByName, aliases);
       continue;
     }
-    if (!Array.isArray(value)) continue;
+    if (!Array.isArray(value)) {
+      continue;
+    }
     for (const child of value) {
       if (isNode(child)) {
         collectTypeBindings(child, visitorKeys, bindingsByName, aliases);
@@ -130,9 +132,11 @@ export function createTypeAliasEnvironment(
   visitorKeys: VisitorKeys
 ): TypeAliasEnvironment {
   const cached = environmentsByProgram.get(program);
-  if (cached !== undefined) return cached;
-  const bindingsByName = new Map<string, TypeBinding[]>();
-  const aliases: ESTree.TSTypeAliasDeclaration[] = [];
+  if (cached !== undefined) {
+    return cached;
+  }
+  const bindingsByName = new Map<string, Array<TypeBinding>>();
+  const aliases: Array<ESTree.TSTypeAliasDeclaration> = [];
   collectTypeBindings(program, visitorKeys, bindingsByName, aliases);
   const environment = { aliases, bindingsByName, visitorKeys };
   environmentsByProgram.set(program, environment);
@@ -146,7 +150,9 @@ function ancestorDistance(
   let current: ESTree.Node | null = node;
   let distance = 0;
   while (current !== null) {
-    if (current === ancestor) return distance;
+    if (current === ancestor) {
+      return distance;
+    }
     current = current.parent;
     distance += 1;
   }
@@ -157,13 +163,15 @@ function nearestTypeBindings(
   name: string,
   use: ESTree.Node,
   environment: TypeAliasEnvironment
-): readonly TypeBinding[] {
+): ReadonlyArray<TypeBinding> {
   const candidates = environment.bindingsByName.get(name) ?? [];
   let nearestDistance = Number.POSITIVE_INFINITY;
-  let nearest: TypeBinding[] = [];
+  let nearest: Array<TypeBinding> = [];
   for (const candidate of candidates) {
     const distance = ancestorDistance(candidate.scope, use);
-    if (distance === null || distance > nearestDistance) continue;
+    if (distance === null || distance > nearestDistance) {
+      continue;
+    }
     if (distance === nearestDistance) {
       nearest.push(candidate);
       continue;
@@ -180,8 +188,9 @@ export function visibleTypeDeclaration(
   use: ESTree.Node,
   environment: TypeAliasEnvironment
 ): ESTree.TSInterfaceDeclaration | ESTree.TSTypeAliasDeclaration | null {
-  if (lexicalTypeParameterNames(use, environment.visitorKeys).has(name))
+  if (lexicalTypeParameterNames(use, environment.visitorKeys).has(name)) {
     return null;
+  }
   const bindings = nearestTypeBindings(name, use, environment);
   return bindings.length === 1 ? (bindings[0]?.declaration ?? null) : null;
 }
@@ -223,7 +232,9 @@ export function typeArgumentSubstitutions(
   for (const [index, parameter] of parameters.entries()) {
     const explicitArgument = arguments_[index];
     const argument = explicitArgument ?? parameter.default;
-    if (argument === null || argument === undefined) return null;
+    if (argument === null || argument === undefined) {
+      return null;
+    }
     // Explicit arguments belong to the caller. Defaults can refer to earlier parameters.
     next.set(parameter.name.name, {
       substitutions: explicitArgument === undefined ? new Map(next) : caller,

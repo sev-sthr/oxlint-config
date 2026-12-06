@@ -75,8 +75,9 @@ export const noChainedTypeAssertionsRule = defineRule({
       if (
         !isOutermostAssertionInChain(node) ||
         !isForbiddenAssertionChain(node)
-      )
+      ) {
         return;
+      }
       context.report({ node, messageId: "chained" });
     };
 

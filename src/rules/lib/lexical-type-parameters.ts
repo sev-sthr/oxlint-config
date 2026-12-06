@@ -1,6 +1,6 @@
 import type { ESTree } from "@oxlint/plugins";
 
-type VisitorKeys = Readonly<Record<string, readonly string[]>>;
+type VisitorKeys = Readonly<Record<string, ReadonlyArray<string>>>;
 
 function isNode(value: unknown): value is ESTree.Node {
   return (
@@ -16,17 +16,22 @@ function collectInferTypeParameterNames(
   visitorKeys: VisitorKeys,
   names: Set<string>
 ): void {
-  if (node.type === "TSInferType") names.add(node.typeParameter.name.name);
+  if (node.type === "TSInferType") {
+    names.add(node.typeParameter.name.name);
+  }
   for (const key of visitorKeys[node.type] ?? []) {
     const value: unknown = Object.getOwnPropertyDescriptor(node, key)?.value;
     if (isNode(value)) {
       collectInferTypeParameterNames(value, visitorKeys, names);
       continue;
     }
-    if (!Array.isArray(value)) continue;
+    if (!Array.isArray(value)) {
+      continue;
+    }
     for (const child of value) {
-      if (isNode(child))
+      if (isNode(child)) {
         collectInferTypeParameterNames(child, visitorKeys, names);
+      }
     }
   }
 }
