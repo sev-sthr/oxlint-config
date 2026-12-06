@@ -62,41 +62,50 @@ function isBroadRecordKeyType(type: ESTree.TSType): boolean {
   );
 }
 
-function isBroadRecordType(type: ESTree.TSType): boolean {
-  const unwrapped = unwrapTypeParentheses(type);
-
-  if (unwrapped.type === "TSTypeReference") {
-    if (typeReferenceName(unwrapped) === "Readonly") {
-      const [inner] = unwrapped.typeArguments?.params ?? [];
-      return inner !== undefined && isBroadRecordType(inner);
-    }
-
-    if (typeReferenceName(unwrapped) !== "Record") {
-      return false;
-    }
-    const parameters = unwrapped.typeArguments?.params ?? [];
-    return (
-      parameters.length === 2 &&
-      parameters[0] !== undefined &&
-      parameters[1] !== undefined &&
-      isBroadRecordKeyType(parameters[0]) &&
-      isUnknownOrAnyType(parameters[1])
-    );
+function isBroadRecordReference(type: ESTree.TSTypeReference): boolean {
+  const name = typeReferenceName(type);
+  if (name === "Readonly") {
+    const [inner] = type.typeArguments?.params ?? [];
+    return inner !== undefined && isBroadRecordType(inner);
   }
-
-  if (unwrapped.type !== "TSTypeLiteral" || unwrapped.members.length !== 1) {
+  if (name !== "Record") {
     return false;
   }
-  const [member] = unwrapped.members;
-  const [parameter] =
-    member?.type === "TSIndexSignature" ? member.parameters : [];
+  const parameters = type.typeArguments?.params ?? [];
   return (
-    member?.type === "TSIndexSignature" &&
-    member.parameters.length === 1 &&
+    parameters.length === 2 &&
+    parameters[0] !== undefined &&
+    parameters[1] !== undefined &&
+    isBroadRecordKeyType(parameters[0]) &&
+    isUnknownOrAnyType(parameters[1])
+  );
+}
+
+function isBroadIndexSignatureLiteral(type: ESTree.TSTypeLiteral): boolean {
+  if (type.members.length !== 1) {
+    return false;
+  }
+  const [member] = type.members;
+  if (member?.type !== "TSIndexSignature" || member.parameters.length !== 1) {
+    return false;
+  }
+  const [parameter] = member.parameters;
+  return (
     parameter !== undefined &&
     isBroadRecordKeyType(parameter.typeAnnotation.typeAnnotation) &&
     isUnknownOrAnyType(member.typeAnnotation.typeAnnotation)
   );
+}
+
+function isBroadRecordType(type: ESTree.TSType): boolean {
+  const unwrapped = unwrapTypeParentheses(type);
+  if (unwrapped.type === "TSTypeReference") {
+    return isBroadRecordReference(unwrapped);
+  }
+  if (unwrapped.type === "TSTypeLiteral") {
+    return isBroadIndexSignatureLiteral(unwrapped);
+  }
+  return false;
 }
 
 function broadTypeKind(type: ESTree.TSType): BroadTypeKind | null {
@@ -243,6 +252,37 @@ function variableDeclarator(
   return null;
 }
 
+const knownLiteralExpressionTypes = new Set<ESTree.Expression["type"]>([
+  "ArrayExpression",
+  "ArrowFunctionExpression",
+  "ClassExpression",
+  "FunctionExpression",
+  "Literal",
+  "NewExpression",
+  "ObjectExpression",
+  "TemplateLiteral",
+]);
+
+function constInitializerForVariable(
+  variable: Variable,
+  boundary: ESTree.Node | null
+): ESTree.Expression | null {
+  const declarator = variableDeclarator(variable);
+  if (
+    declarator === null ||
+    declarator.parent.type !== "VariableDeclaration" ||
+    declarator.parent.kind !== "const" ||
+    declarator.init === null ||
+    variable.references.some(
+      (reference) => reference.isWrite() && !reference.init
+    ) ||
+    functionBoundary(declarator) !== boundary
+  ) {
+    return null;
+  }
+  return declarator.init;
+}
+
 function knownValueEvidence(
   expression: ESTree.Expression,
   scopes: Parameters<typeof resolvedVariableForIdentifier>[0],
@@ -255,24 +295,12 @@ function knownValueEvidence(
     unwrapped.type === "TSAsExpression" ||
     unwrapped.type === "TSTypeAssertion"
   ) {
-    if (broadTypeKind(unwrapped.typeAnnotation) !== null) {
-      return null;
-    }
-    return { type: unwrapped.typeAnnotation };
+    return broadTypeKind(unwrapped.typeAnnotation) === null
+      ? { type: unwrapped.typeAnnotation }
+      : null;
   }
 
-  if (unwrapped.type === "Literal" || unwrapped.type === "TemplateLiteral") {
-    return { type: null };
-  }
-
-  if (
-    unwrapped.type === "ArrayExpression" ||
-    unwrapped.type === "ArrowFunctionExpression" ||
-    unwrapped.type === "ClassExpression" ||
-    unwrapped.type === "FunctionExpression" ||
-    unwrapped.type === "NewExpression" ||
-    unwrapped.type === "ObjectExpression"
-  ) {
+  if (knownLiteralExpressionTypes.has(unwrapped.type)) {
     return { type: null };
   }
 
@@ -291,31 +319,19 @@ function knownValueEvidence(
   );
   const annotation = annotatedIdentifier?.typeAnnotation?.typeAnnotation;
   if (annotation !== undefined && annotatedIdentifier !== undefined) {
-    if (
-      functionBoundary(annotatedIdentifier) !== boundary ||
-      broadTypeKind(annotation) !== null
-    ) {
-      return null;
-    }
-    return { type: annotation };
+    return functionBoundary(annotatedIdentifier) === boundary &&
+      broadTypeKind(annotation) === null
+      ? { type: annotation }
+      : null;
   }
 
-  const declarator = variableDeclarator(variable);
-  if (
-    declarator === null ||
-    declarator.parent.type !== "VariableDeclaration" ||
-    declarator.parent.kind !== "const" ||
-    declarator.init === null ||
-    variable.references.some(
-      (reference) => reference.isWrite() && !reference.init
-    ) ||
-    functionBoundary(declarator) !== boundary
-  ) {
+  const init = constInitializerForVariable(variable, boundary);
+  if (init === null) {
     return null;
   }
 
   return knownValueEvidence(
-    declarator.init,
+    init,
     scopes,
     boundary,
     new Set([...visitedVariables, variable])

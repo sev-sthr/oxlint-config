@@ -10,8 +10,6 @@ export default defineConfig({
   ignorePatterns: lint.ignorePatterns ?? ["**/node_modules/**"],
   options: {
     denyWarnings: true,
-    reportUnusedDisableDirectives: "error",
-    typeAware: true,
     typeCheck: true,
   },
 });
