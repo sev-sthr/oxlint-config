@@ -108,6 +108,7 @@ const lint: OxlintConfig & {
     complexity: "error",
     curly: "error",
     eqeqeq: "error",
+    "id-denylist": ["error", "isRecord", "isObject", "isCollection"],
     "import/consistent-type-specifier-style": ["error", "prefer-top-level"],
     "import/export": "error",
     "import/no-cycle": "error",

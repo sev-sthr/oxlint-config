@@ -3,6 +3,11 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "oxlint";
 import type { OxlintConfig } from "oxlint";
 
+const testFiles = [
+  "**/*.{test,spec,integration,e2e}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
+  "**/__tests__/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
+];
+
 const react: OxlintConfig = defineConfig({
   jsPlugins: [
     {
@@ -23,6 +28,12 @@ const react: OxlintConfig = defineConfig({
         "shadcn/no-arbitrary-values": "off",
         "shadcn/no-restyle": "off",
         "shadcn/require-static-classes": "off",
+      },
+    },
+    {
+      files: testFiles,
+      rules: {
+        "react-doctor/no-usememo-simple-expression": "off",
       },
     },
   ],
@@ -199,6 +210,7 @@ const react: OxlintConfig = defineConfig({
     "react-doctor/no-unowned-async-error-clear": "error",
     "react-doctor/no-unsafe-json-parse": "error",
     "react-doctor/no-unthrottled-scroll-mutation": "error",
+    "react-doctor/no-usememo-simple-expression": "error",
     "react-doctor/no-whole-object-default-losing-per-key-defaults": "error",
     "react-doctor/no-whole-object-dep-with-member-reads": "error",
     "react-doctor/pointer-capture-needs-cancel-handler": "error",
