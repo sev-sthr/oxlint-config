@@ -6,17 +6,20 @@ type VisitorKeys = Readonly<Record<string, readonly string[]>>;
 type TypeScope = ESTree.Node;
 
 type TypeBinding = {
-  readonly alias: ESTree.TSTypeAliasDeclaration | null;
+  readonly declaration:
+    | ESTree.TSInterfaceDeclaration
+    | ESTree.TSTypeAliasDeclaration
+    | null;
   readonly name: string;
   readonly scope: TypeScope;
 };
 
-type Substitution = {
-  readonly substitutions: Substitutions;
+export type TypeSubstitution = {
+  readonly substitutions: TypeSubstitutions;
   readonly type: ESTree.TSType;
 };
 
-type Substitutions = ReadonlyMap<string, Substitution>;
+export type TypeSubstitutions = ReadonlyMap<string, TypeSubstitution>;
 
 export type TypeAliasEnvironment = {
   readonly aliases: readonly ESTree.TSTypeAliasDeclaration[];
@@ -61,26 +64,31 @@ function enclosingTypeScope(node: ESTree.Node): TypeScope {
 }
 
 function declaredTypeBinding(node: ESTree.Node): {
-  readonly alias: ESTree.TSTypeAliasDeclaration | null;
+  readonly declaration:
+    | ESTree.TSInterfaceDeclaration
+    | ESTree.TSTypeAliasDeclaration
+    | null;
   readonly name: string;
 } | null {
-  if (node.type === "TSTypeAliasDeclaration") {
-    return { alias: node, name: node.id.name };
+  if (
+    node.type === "TSTypeAliasDeclaration" ||
+    node.type === "TSInterfaceDeclaration"
+  ) {
+    return { declaration: node, name: node.id.name };
   }
   if (
-    node.type === "TSInterfaceDeclaration" ||
     node.type === "TSEnumDeclaration" ||
     node.type === "ClassDeclaration" ||
     node.type === "ClassExpression"
   ) {
-    return node.id === null ? null : { alias: null, name: node.id.name };
+    return node.id === null ? null : { declaration: null, name: node.id.name };
   }
   if (
     node.type === "ImportSpecifier" ||
     node.type === "ImportDefaultSpecifier" ||
     node.type === "ImportNamespaceSpecifier"
   ) {
-    return { alias: null, name: node.local.name };
+    return { declaration: null, name: node.local.name };
   }
   return null;
 }
@@ -96,7 +104,9 @@ function collectTypeBindings(
     const bindings = bindingsByName.get(declared.name) ?? [];
     bindings.push({ ...declared, scope: enclosingTypeScope(node) });
     bindingsByName.set(declared.name, bindings);
-    if (declared.alias !== null) aliases.push(declared.alias);
+    if (declared.declaration?.type === "TSTypeAliasDeclaration") {
+      aliases.push(declared.declaration);
+    }
   }
 
   for (const key of visitorKeys[node.type] ?? []) {
@@ -164,16 +174,26 @@ function nearestTypeBindings(
   return nearest;
 }
 
+/** Resolve the nearest visible alias or interface declaration, respecting lexical shadowing. */
+export function visibleTypeDeclaration(
+  name: string,
+  use: ESTree.Node,
+  environment: TypeAliasEnvironment
+): ESTree.TSInterfaceDeclaration | ESTree.TSTypeAliasDeclaration | null {
+  if (lexicalTypeParameterNames(use, environment.visitorKeys).has(name))
+    return null;
+  const bindings = nearestTypeBindings(name, use, environment);
+  return bindings.length === 1 ? (bindings[0]?.declaration ?? null) : null;
+}
+
 /** Resolve the nearest visible alias with this name, respecting lexical shadowing. */
 export function visibleTypeAlias(
   name: string,
   use: ESTree.Node,
   environment: TypeAliasEnvironment
 ): ESTree.TSTypeAliasDeclaration | null {
-  if (lexicalTypeParameterNames(use, environment.visitorKeys).has(name))
-    return null;
-  const bindings = nearestTypeBindings(name, use, environment);
-  return bindings.length === 1 ? (bindings[0]?.alias ?? null) : null;
+  const declaration = visibleTypeDeclaration(name, use, environment);
+  return declaration?.type === "TSTypeAliasDeclaration" ? declaration : null;
 }
 
 /** Return whether a local declaration shadows a built-in type at this use. */
@@ -192,22 +212,22 @@ function typeReferenceName(type: ESTree.TSTypeReference): string | null {
   return type.typeName.type === "Identifier" ? type.typeName.name : null;
 }
 
-function aliasSubstitutions(
-  alias: ESTree.TSTypeAliasDeclaration,
+export function typeArgumentSubstitutions(
+  declaration: ESTree.TSInterfaceDeclaration | ESTree.TSTypeAliasDeclaration,
   reference: ESTree.TSTypeReference,
-  base: Substitutions
-): Substitutions | null {
-  const parameters = alias.typeParameters?.params ?? [];
+  caller: TypeSubstitutions
+): TypeSubstitutions | null {
+  const parameters = declaration.typeParameters?.params ?? [];
   const arguments_ = reference.typeArguments?.params ?? [];
-  const next = new Map(base);
+  const next = new Map<string, TypeSubstitution>();
   for (const [index, parameter] of parameters.entries()) {
     const explicitArgument = arguments_[index];
     const argument = explicitArgument ?? parameter.default;
     if (argument === null || argument === undefined) return null;
-    const argumentSubstitutions = explicitArgument === undefined ? next : base;
+    // Explicit arguments belong to the caller. Defaults can refer to earlier parameters.
     next.set(parameter.name.name, {
+      substitutions: explicitArgument === undefined ? new Map(next) : caller,
       type: argument,
-      substitutions: new Map(argumentSubstitutions),
     });
   }
   return next;
@@ -221,7 +241,7 @@ export function resolvedTypeMatches(
 ): boolean {
   const evaluate = (
     current: ESTree.TSType,
-    substitutions: Substitutions,
+    substitutions: TypeSubstitutions,
     resolvingAliases: ReadonlySet<ESTree.TSTypeAliasDeclaration>
   ): boolean => {
     if (current.type === "TSTypeReference") {
@@ -240,7 +260,7 @@ export function resolvedTypeMatches(
         }
         const alias = visibleTypeAlias(name, current, environment);
         if (alias !== null && !resolvingAliases.has(alias)) {
-          const nextSubstitutions = aliasSubstitutions(
+          const nextSubstitutions = typeArgumentSubstitutions(
             alias,
             current,
             substitutions

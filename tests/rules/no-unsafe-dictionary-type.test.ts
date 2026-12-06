@@ -158,5 +158,36 @@ tester.run("quality/no-unsafe-dictionary-type", noUnsafeDictionaryTypeRule, {
       code: "function local() { type Record<K, V> = { key: K; value: V }; type A = Record<string, unknown>; } function global() { type A = Record<string, unknown>; }",
       errors: 1,
     },
+    {
+      name: "reports the unknown value at the use of a generic dictionary interface",
+      code: `export interface Dict<T> {
+  [key: string]: T;
+}
+
+export function consume(value: Dict<unknown>): void {
+  void value;
+}`,
+      errors: [
+        { data: { value: "unknown" }, line: 5, messageId: "unsafeDictionary" },
+      ],
+    },
+    {
+      name: "resolves forwarded interface arguments and defaults in their respective scopes",
+      code: `interface Dict<T, V = T> { [key: string]: V }
+type Forward<V> = Dict<V>;
+declare const safe: Forward<string>;
+declare const unsafe: Forward<unknown>;`,
+      errors: [
+        { data: { value: "unknown" }, line: 4, messageId: "unsafeDictionary" },
+      ],
+    },
+    {
+      name: "reports an explicitly unsafe index signature once at its declaration",
+      code: `interface Dict<T> { [key: string]: unknown; item: T }
+declare const value: Dict<string>;`,
+      errors: [
+        { data: { value: "unknown" }, line: 1, messageId: "unsafeDictionary" },
+      ],
+    },
   ],
 });

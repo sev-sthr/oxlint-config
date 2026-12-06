@@ -40,6 +40,14 @@ tester.run("quality/no-known-value-widening", noKnownValueWideningRule, {
     "function isString(value: unknown): value is string { return true; } declare const input: unknown; isString(input);",
     "function isString(value: string | unknown): value is string { return true; } declare const input: string | unknown; isString(input);",
     "function isString(value: unknown): value is string { return true; } declare function readInput(): unknown; isString(readInput());",
+    {
+      name: "resolves the key alias in its declaration scope when Dict shadows K",
+      code: `type K = "id";
+type Key = K;
+type Dict<K extends PropertyKey> = Record<Key, string>;
+
+const value: Dict<string> = { id: "x" };`,
+    },
   ],
   invalid: [
     { code: "const value: unknown = {};", errors: [error] },
@@ -163,6 +171,14 @@ tester.run("quality/no-known-value-widening", noKnownValueWideningRule, {
     {
       code: "type User = { readonly id: string }; function isUser(value: unknown): value is User { return true; } function parse(): User { return { id: 'known' }; } const user = parse(); isUser(user);",
       errors: [error],
+    },
+    {
+      name: "reports a broad key alias when the shadowing parameter is a literal",
+      code: `type K = string;
+type Key = K;
+type Dict<K extends PropertyKey> = Record<Key, string>;
+const value: Dict<"id"> = { id: "x" };`,
+      errors: [{ line: 4, messageId: "widening" }],
     },
   ],
 });

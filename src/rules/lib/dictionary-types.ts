@@ -3,8 +3,11 @@ import type { ESTree } from "@oxlint/plugins";
 import {
   createTypeAliasEnvironment,
   hasVisibleTypeBinding,
+  typeArgumentSubstitutions,
   visibleTypeAlias,
+  visibleTypeDeclaration,
   type TypeAliasEnvironment as LexicalTypeAliasEnvironment,
+  type TypeSubstitutions,
 } from "./type-alias-resolution.ts";
 
 const BUILT_INS = new Set([
@@ -24,11 +27,9 @@ const TRANSPARENT_WRAPPERS = new Set([
   "NonNullable",
 ]);
 
-type TypeAliasEnvironment = ReadonlyMap<string, ESTree.TSType>;
-
 type ResolvedType = {
   readonly type: ESTree.TSType;
-  readonly substitutions: TypeAliasEnvironment;
+  readonly substitutions: TypeSubstitutions;
 };
 
 export type UnsafeDictionary = {
@@ -48,36 +49,14 @@ export type WideningTarget = {
 };
 
 export type TypeEnvironment = {
-  readonly interfaces: ReadonlyMap<
-    string,
-    readonly ESTree.TSInterfaceDeclaration[]
-  >;
   readonly typeAliases: LexicalTypeAliasEnvironment;
 };
-
-function declaredStatement(statement: ESTree.Statement): ESTree.Node | null {
-  return statement.type === "ExportNamedDeclaration" ||
-    statement.type === "ExportDefaultDeclaration"
-    ? (statement.declaration ?? null)
-    : statement;
-}
 
 export function createTypeEnvironment(
   program: ESTree.Program,
   visitorKeys: Readonly<Record<string, readonly string[]>>
 ): TypeEnvironment {
-  const interfaces = new Map<string, ESTree.TSInterfaceDeclaration[]>();
-
-  for (const statement of program.body) {
-    const declaration = declaredStatement(statement);
-    if (declaration?.type !== "TSInterfaceDeclaration") continue;
-    const declarations = interfaces.get(declaration.id.name) ?? [];
-    declarations.push(declaration);
-    interfaces.set(declaration.id.name, declarations);
-  }
-
   return {
-    interfaces,
     typeAliases: createTypeAliasEnvironment(program, visitorKeys),
   };
 }
@@ -94,17 +73,6 @@ function isBuiltIn(
   return (
     BUILT_INS.has(name) &&
     !hasVisibleTypeBinding(name, use, environment.typeAliases)
-  );
-}
-
-function isUnappliedReferenceTo(type: ESTree.TSType, name: string): boolean {
-  const unwrapped = unwrapTransparentType(type);
-  return (
-    unwrapped.type === "TSTypeReference" &&
-    typeReferenceName(unwrapped) === name &&
-    (unwrapped.typeArguments === null ||
-      unwrapped.typeArguments === undefined ||
-      unwrapped.typeArguments.params.length === 0)
   );
 }
 
@@ -140,54 +108,19 @@ function isEffectivelyEmptyTypeLiteral(type: ESTree.TSTypeLiteral): boolean {
 }
 
 function isEffectivelyEmptyInterface(
-  declarations: readonly ESTree.TSInterfaceDeclaration[]
+  type: ESTree.TSInterfaceDeclaration
 ): boolean {
-  if (declarations.length !== 1) return false;
-  const [type] = declarations;
   return (
-    type !== undefined &&
     type.extends.length === 0 &&
     (type.body.body.length === 0 ||
       type.body.body.every(isEffectivelyEmptyMember))
   );
 }
 
-function resolvedSubstitutionArgument(
-  type: ESTree.TSType,
-  base: TypeAliasEnvironment,
-  resolving: ReadonlySet<string> = new Set()
-): ESTree.TSType {
-  const unwrapped = unwrapTransparentType(type);
-  if (unwrapped.type !== "TSTypeReference") return type;
-  const name = typeReferenceName(unwrapped);
-  if (name === null || resolving.has(name)) return type;
-  const substitution = base.get(name);
-  if (substitution === undefined) return type;
-  const nextResolving = new Set(resolving);
-  nextResolving.add(name);
-  return resolvedSubstitutionArgument(substitution, base, nextResolving);
-}
-
-function aliasSubstitution(
-  alias: ESTree.TSTypeAliasDeclaration,
-  type: ESTree.TSTypeReference,
-  base: TypeAliasEnvironment
-): TypeAliasEnvironment | null {
-  const parameters = alias.typeParameters?.params ?? [];
-  const arguments_ = type.typeArguments?.params ?? [];
-  const next = new Map(base);
-  for (const [index, parameter] of parameters.entries()) {
-    const argument = arguments_[index] ?? parameter.default;
-    if (argument === null || argument === undefined) return null;
-    next.set(parameter.name.name, resolvedSubstitutionArgument(argument, next));
-  }
-  return next;
-}
-
 function unsafeDirectValue(
   type: ESTree.TSType,
   environment: TypeEnvironment,
-  substitutions: TypeAliasEnvironment,
+  substitutions: TypeSubstitutions,
   resolvingAliases: ReadonlySet<string>
 ): UnsafeDictionary["unsafeValue"] | null {
   const unwrapped = unwrapTransparentType(type);
@@ -241,29 +174,37 @@ function unsafeDirectValue(
   }
   const substitution = substitutions.get(name);
   if (substitution !== undefined) {
-    return isUnappliedReferenceTo(substitution, name)
-      ? null
-      : unsafeDirectValue(
-          substitution,
-          environment,
-          substitutions,
-          resolvingAliases
-        );
+    return unsafeDirectValue(
+      substitution.type,
+      environment,
+      substitution.substitutions,
+      resolvingAliases
+    );
   }
-  const interfaceDeclarations = environment.interfaces.get(name);
-  if (interfaceDeclarations !== undefined) {
-    return isEffectivelyEmptyInterface(interfaceDeclarations)
-      ? "empty-object"
-      : null;
+  const declaration = visibleTypeDeclaration(
+    name,
+    unwrapped,
+    environment.typeAliases
+  );
+  if (declaration?.type === "TSInterfaceDeclaration") {
+    return isEffectivelyEmptyInterface(declaration) ? "empty-object" : null;
   }
-  const alias = visibleTypeAlias(name, unwrapped, environment.typeAliases);
-  if (alias === null || resolvingAliases.has(name)) return null;
-  const nextSubstitutions = aliasSubstitution(alias, unwrapped, substitutions);
+  if (
+    declaration?.type !== "TSTypeAliasDeclaration" ||
+    resolvingAliases.has(name)
+  ) {
+    return null;
+  }
+  const nextSubstitutions = typeArgumentSubstitutions(
+    declaration,
+    unwrapped,
+    substitutions
+  );
   if (nextSubstitutions === null) return null;
   const nextResolving = new Set(resolvingAliases);
   nextResolving.add(name);
   return unsafeDirectValue(
-    alias.typeAnnotation,
+    declaration.typeAnnotation,
     environment,
     nextSubstitutions,
     nextResolving
@@ -273,7 +214,7 @@ function unsafeDirectValue(
 function dictionaryValueTypes(
   type: ESTree.TSType,
   environment: TypeEnvironment,
-  substitutions: TypeAliasEnvironment,
+  substitutions: TypeSubstitutions,
   resolvingAliases: ReadonlySet<string>
 ): readonly ResolvedType[] {
   const unwrapped = unwrapTransparentType(type);
@@ -298,14 +239,12 @@ function dictionaryValueTypes(
 
   const substitution = substitutions.get(name);
   if (substitution !== undefined) {
-    return isUnappliedReferenceTo(substitution, name)
-      ? []
-      : dictionaryValueTypes(
-          substitution,
-          environment,
-          substitutions,
-          resolvingAliases
-        );
+    return dictionaryValueTypes(
+      substitution.type,
+      environment,
+      substitution.substitutions,
+      resolvingAliases
+    );
   }
 
   if (
@@ -343,14 +282,47 @@ function dictionaryValueTypes(
         );
   }
 
-  const alias = visibleTypeAlias(name, unwrapped, environment.typeAliases);
-  if (alias === null || resolvingAliases.has(name)) return [];
-  const nextSubstitutions = aliasSubstitution(alias, unwrapped, substitutions);
+  const declaration = visibleTypeDeclaration(
+    name,
+    unwrapped,
+    environment.typeAliases
+  );
+  if (
+    declaration?.type === "TSInterfaceDeclaration" &&
+    declaration.typeParameters?.params.length
+  ) {
+    const bindings = typeArgumentSubstitutions(
+      declaration,
+      unwrapped,
+      substitutions
+    );
+    if (bindings === null) return [];
+    // Concrete unsafe signatures already report at the interface declaration.
+    return declaration.body.body.flatMap((member): readonly ResolvedType[] => {
+      if (member.type !== "TSIndexSignature" || member.typeAnnotation === null)
+        return [];
+      const value = member.typeAnnotation.typeAnnotation;
+      return classifyUnsafeDictionaryValue(value, environment) === null
+        ? [{ substitutions: bindings, type: value }]
+        : [];
+    });
+  }
+  if (
+    declaration?.type !== "TSTypeAliasDeclaration" ||
+    resolvingAliases.has(name)
+  ) {
+    return [];
+  }
+  const nextSubstitutions = typeArgumentSubstitutions(
+    declaration,
+    unwrapped,
+    substitutions
+  );
   if (nextSubstitutions === null) return [];
   const nextResolving = new Set(resolvingAliases);
   nextResolving.add(name);
   return dictionaryValueTypes(
-    alias.typeAnnotation,
+    declaration.typeAnnotation,
     environment,
     nextSubstitutions,
     nextResolving
@@ -430,7 +402,11 @@ export function classifyWideningTarget(
   const alias = visibleTypeAlias(name, unwrapped, environment.typeAliases);
   if (alias === null) return null;
   if ((alias.typeParameters?.params.length ?? 0) > 0) {
-    const substitutions = aliasSubstitution(alias, unwrapped, new Map());
+    const substitutions = typeArgumentSubstitutions(
+      alias,
+      unwrapped,
+      new Map()
+    );
     const resolved =
       substitutions === null
         ? null
@@ -444,7 +420,7 @@ export function classifyWideningTarget(
       ? { kind: "generic container" }
       : null;
   }
-  const substitutions = aliasSubstitution(alias, unwrapped, new Map());
+  const substitutions = typeArgumentSubstitutions(alias, unwrapped, new Map());
   if (substitutions === null) return null;
   const resolved = classifyAliasBroadTarget(
     alias.typeAnnotation,
@@ -458,7 +434,7 @@ export function classifyWideningTarget(
 function hasBroadRecordKey(
   type: ESTree.TSTypeReference,
   environment: TypeEnvironment,
-  substitutions: TypeAliasEnvironment
+  substitutions: TypeSubstitutions
 ): boolean {
   const key = type.typeArguments?.params[0];
   return key === undefined || isBroadMappedKey(key, environment, substitutions);
@@ -467,7 +443,7 @@ function hasBroadRecordKey(
 function isBroadMappedKey(
   type: ESTree.TSType,
   environment: TypeEnvironment,
-  substitutions: TypeAliasEnvironment,
+  substitutions: TypeSubstitutions,
   visitedAliases: ReadonlySet<string> = new Set()
 ): boolean {
   const unwrapped = unwrapTransparentType(type);
@@ -487,14 +463,11 @@ function isBroadMappedKey(
   const name = typeReferenceName(unwrapped);
   if (name === null) return false;
   const substitution = substitutions.get(name);
-  if (
-    substitution !== undefined &&
-    !isUnappliedReferenceTo(substitution, name)
-  ) {
+  if (substitution !== undefined) {
     return isBroadMappedKey(
-      substitution,
+      substitution.type,
       environment,
-      substitutions,
+      substitution.substitutions,
       visitedAliases
     );
   }
@@ -513,7 +486,7 @@ function isBroadMappedKey(
   return isBroadMappedKey(
     alias.typeAnnotation,
     environment,
-    substitutions,
+    new Map(),
     nextVisited
   );
 }
@@ -521,7 +494,7 @@ function isBroadMappedKey(
 function classifyAliasBroadTarget(
   type: ESTree.TSType,
   environment: TypeEnvironment,
-  substitutions: TypeAliasEnvironment,
+  substitutions: TypeSubstitutions,
   resolvingAliases: ReadonlySet<string>
 ): WideningTarget | null {
   const unwrapped = unwrapTransparentType(type);
@@ -544,14 +517,12 @@ function classifyAliasBroadTarget(
   if (name === null) return null;
   const substitution = substitutions.get(name);
   if (substitution !== undefined) {
-    return isUnappliedReferenceTo(substitution, name)
-      ? null
-      : classifyAliasBroadTarget(
-          substitution,
-          environment,
-          substitutions,
-          resolvingAliases
-        );
+    return classifyAliasBroadTarget(
+      substitution.type,
+      environment,
+      substitution.substitutions,
+      resolvingAliases
+    );
   }
   if (
     TRANSPARENT_WRAPPERS.has(name) &&
@@ -574,7 +545,11 @@ function classifyAliasBroadTarget(
   }
   const alias = visibleTypeAlias(name, unwrapped, environment.typeAliases);
   if (alias === null || resolvingAliases.has(name)) return null;
-  const nextSubstitutions = aliasSubstitution(alias, unwrapped, substitutions);
+  const nextSubstitutions = typeArgumentSubstitutions(
+    alias,
+    unwrapped,
+    substitutions
+  );
   if (nextSubstitutions === null) return null;
   const nextResolving = new Set(resolvingAliases);
   nextResolving.add(name);
