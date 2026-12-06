@@ -51,6 +51,7 @@
   },
   "dependencies": {
     "@oxlint/plugins": "^1.96.0",
+    "@shadcn/lint": "^0.2.5",
     "oxlint-plugin-react-doctor": "^0.9.23"
   },
   "devDependencies": {

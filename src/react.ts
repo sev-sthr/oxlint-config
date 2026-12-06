@@ -11,6 +11,20 @@ const react: OxlintConfig = defineConfig({
         import.meta.resolve("oxlint-plugin-react-doctor")
       ),
     },
+    {
+      name: "shadcn",
+      specifier: fileURLToPath(import.meta.resolve("@shadcn/lint")),
+    },
+  ],
+  overrides: [
+    {
+      files: ["**/components/ui/**"],
+      rules: {
+        "shadcn/no-arbitrary-values": "off",
+        "shadcn/no-restyle": "off",
+        "shadcn/require-static-classes": "off",
+      },
+    },
   ],
   plugins: ["react", "jsx-a11y"],
   rules: {
@@ -268,6 +282,12 @@ const react: OxlintConfig = defineConfig({
     "react/state-in-constructor": "error",
     "react/style-prop-object": "error",
     "react/unsupported-syntax": "error",
+    "shadcn/no-arbitrary-values": ["error", { allow: ["layout"] }],
+    "shadcn/no-inline-styles": "error",
+    "shadcn/no-raw-colors": "error",
+    "shadcn/no-restyle": ["error", { allow: ["layout"] }],
+    "shadcn/no-unknown-classes": "error",
+    "shadcn/require-static-classes": "error",
     "typescript/no-misused-promises": [
       "error",
       {
