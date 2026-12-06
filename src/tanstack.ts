@@ -1,8 +1,9 @@
 import { fileURLToPath } from "node:url";
 
 import { defineConfig } from "oxlint";
+import type { OxlintConfig } from "oxlint";
 
-export default defineConfig({
+const tanstack: OxlintConfig = defineConfig({
   jsPlugins: [
     {
       name: "react-doctor",
@@ -47,3 +48,5 @@ export default defineConfig({
       "error",
   },
 });
+
+export default tanstack;

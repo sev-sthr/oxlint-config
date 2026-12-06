@@ -7,7 +7,7 @@ export default defineConfig({
     node: true,
   },
   extends: [lint],
-  ignorePatterns: lint.ignorePatterns ?? ["**/node_modules/**"],
+  ignorePatterns: [...lint.ignorePatterns, "dist/**"],
   options: {
     denyWarnings: true,
     typeCheck: true,

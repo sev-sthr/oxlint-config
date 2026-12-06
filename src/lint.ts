@@ -1,6 +1,11 @@
 import { fileURLToPath } from "node:url";
 
 import { defineConfig } from "oxlint";
+import type { OxlintConfig, OxlintEnv } from "oxlint";
+
+const rulesEntry = import.meta.url.endsWith(".ts")
+  ? "./rules/index.ts"
+  : "./rules/index.js";
 
 const typeScriptFiles = ["**/*.{ts,tsx,mts,cts}"];
 const typeScriptTests = [
@@ -8,7 +13,10 @@ const typeScriptTests = [
   "**/__tests__/**/*.{ts,tsx,mts,cts}",
 ];
 
-export default defineConfig({
+const lint: OxlintConfig & {
+  env: OxlintEnv;
+  ignorePatterns: Array<string>;
+} = defineConfig({
   categories: {
     correctness: "error",
     perf: "error",
@@ -23,7 +31,7 @@ export default defineConfig({
   jsPlugins: [
     {
       name: "quality",
-      specifier: fileURLToPath(new URL("./rules/index.ts", import.meta.url)),
+      specifier: fileURLToPath(new URL(rulesEntry, import.meta.url)),
     },
   ],
   options: {
@@ -255,3 +263,5 @@ export default defineConfig({
     "unicorn/text-encoding-identifier-case": "error",
   },
 });
+
+export default lint;

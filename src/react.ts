@@ -1,8 +1,9 @@
 import { fileURLToPath } from "node:url";
 
 import { defineConfig } from "oxlint";
+import type { OxlintConfig } from "oxlint";
 
-export default defineConfig({
+const react: OxlintConfig = defineConfig({
   jsPlugins: [
     {
       name: "react-doctor",
@@ -277,3 +278,5 @@ export default defineConfig({
     ],
   },
 });
+
+export default react;

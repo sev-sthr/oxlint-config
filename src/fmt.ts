@@ -1,6 +1,6 @@
-import { defineConfig } from "oxfmt";
+import type { OxfmtConfig } from "oxfmt";
 
-export default defineConfig({
+const fmt = {
   printWidth: 80,
   proseWrap: "never",
   sortImports: {
@@ -9,4 +9,6 @@ export default defineConfig({
     order: "asc",
   },
   trailingComma: "es5",
-});
+} satisfies OxfmtConfig;
+
+export default fmt;

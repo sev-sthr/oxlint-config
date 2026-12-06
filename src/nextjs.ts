@@ -1,8 +1,9 @@
 import { fileURLToPath } from "node:url";
 
 import { defineConfig } from "oxlint";
+import type { OxlintConfig } from "oxlint";
 
-export default defineConfig({
+const nextjs: OxlintConfig = defineConfig({
   jsPlugins: [
     {
       name: "react-doctor",
@@ -29,3 +30,5 @@ export default defineConfig({
     "react-doctor/nextjs-no-vercel-og-import": "error",
   },
 });
+
+export default nextjs;

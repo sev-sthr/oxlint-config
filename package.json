@@ -1,13 +1,52 @@
 {
-  "name": "oxlint-config",
+  "name": "@sev-sthr/oxlint-config",
   "version": "0.1.0",
   "license": "MIT",
+  "files": [
+    "dist"
+  ],
   "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./fmt": {
+      "types": "./dist/fmt.d.ts",
+      "default": "./dist/fmt.js"
+    },
+    "./lint": {
+      "types": "./dist/lint.d.ts",
+      "default": "./dist/lint.js"
+    },
+    "./nextjs": {
+      "types": "./dist/nextjs.d.ts",
+      "default": "./dist/nextjs.js"
+    },
+    "./react": {
+      "types": "./dist/react.d.ts",
+      "default": "./dist/react.js"
+    },
+    "./react-native": {
+      "types": "./dist/react-native.d.ts",
+      "default": "./dist/react-native.js"
+    },
+    "./tanstack": {
+      "types": "./dist/tanstack.d.ts",
+      "default": "./dist/tanstack.js"
+    },
+    "./vitest": {
+      "types": "./dist/vitest.d.ts",
+      "default": "./dist/vitest.js"
+    }
+  },
   "scripts": {
-    "check": "pnpm fmt && pnpm lint && pnpm test",
+    "build": "tsdown",
+    "check": "pnpm fmt && pnpm lint && pnpm test && pnpm build",
     "fmt": "oxfmt",
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
+    "prepare": "tsdown",
     "test": "node --test \"tests/**/*.test.ts\""
   },
   "dependencies": {
@@ -19,6 +58,7 @@
     "oxfmt": "^0.81.0",
     "oxlint": "^1.96.0",
     "oxlint-tsgolint": "^7.0.2009",
+    "tsdown": "^0.23.8",
     "typescript": "^7.0.2"
   },
   "peerDependencies": {
@@ -39,7 +79,7 @@
     }
   },
   "engines": {
-    "node": ">=26.12.1"
+    "node": ">=22.18.0"
   },
   "packageManager": "pnpm@12.26.0"
 }

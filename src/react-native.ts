@@ -1,8 +1,9 @@
 import { fileURLToPath } from "node:url";
 
 import { defineConfig } from "oxlint";
+import type { OxlintConfig } from "oxlint";
 
-export default defineConfig({
+const reactNative: OxlintConfig = defineConfig({
   jsPlugins: [
     {
       name: "react-doctor",
@@ -46,3 +47,5 @@ export default defineConfig({
     "react-doctor/rn-style-prefer-boxshadow": "error",
   },
 });
+
+export default reactNative;

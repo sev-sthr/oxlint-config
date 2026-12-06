@@ -1,11 +1,12 @@
 import { defineConfig } from "oxlint";
+import type { OxlintConfig } from "oxlint";
 
 const vitestFiles = [
   "**/*.{test,spec,test-d,spec-d,integration,e2e}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
   "**/__tests__/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
 ];
 
-export default defineConfig({
+const vitest: OxlintConfig = defineConfig({
   overrides: [
     {
       files: vitestFiles,
@@ -53,3 +54,5 @@ export default defineConfig({
     },
   ],
 });
+
+export default vitest;
