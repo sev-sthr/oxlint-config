@@ -1,7 +1,88 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { cwd } from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { defineConfig } from "oxlint";
 import type { OxlintConfig } from "oxlint";
+
+const tailwindImportPattern = /@import\s+["']tailwindcss(?:\/|["'])/u;
+
+const tailwindEntryPointCandidates = [
+  "src/app/globals.css",
+  "app/globals.css",
+  "src/index.css",
+  "src/globals.css",
+  "src/styles.css",
+  "src/styles/globals.css",
+  "src/styles/app.css",
+];
+
+function readTailwindCssFromComponentsJson(
+  projectRoot: string
+): string | undefined {
+  const configPath = join(projectRoot, "components.json");
+  if (!existsSync(configPath)) {
+    return undefined;
+  }
+
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(configPath, "utf8"));
+    if (
+      typeof parsed !== "object" ||
+      parsed === null ||
+      !("tailwind" in parsed)
+    ) {
+      return undefined;
+    }
+
+    const { tailwind } = parsed;
+    if (
+      typeof tailwind !== "object" ||
+      tailwind === null ||
+      !("css" in tailwind) ||
+      typeof tailwind.css !== "string"
+    ) {
+      return undefined;
+    }
+
+    return existsSync(join(projectRoot, tailwind.css))
+      ? tailwind.css
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function findTailwindEntryPoint(projectRoot: string): string | undefined {
+  const fromComponentsJson = readTailwindCssFromComponentsJson(projectRoot);
+  if (fromComponentsJson !== undefined) {
+    return fromComponentsJson;
+  }
+
+  for (const candidate of tailwindEntryPointCandidates) {
+    const fullPath = join(projectRoot, candidate);
+    if (!existsSync(fullPath)) {
+      continue;
+    }
+
+    try {
+      if (tailwindImportPattern.test(readFileSync(fullPath, "utf8"))) {
+        return candidate;
+      }
+    } catch {
+      continue;
+    }
+  }
+
+  return undefined;
+}
+
+const tailwindEntryPoint = findTailwindEntryPoint(cwd());
+const tailwindRuleConfig: "error" | ["error", { entryPoint: string }] =
+  tailwindEntryPoint === undefined
+    ? "error"
+    : ["error", { entryPoint: tailwindEntryPoint }];
 
 const testFiles = [
   "**/*.{test,spec,integration,e2e}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
@@ -10,6 +91,12 @@ const testFiles = [
 
 const react: OxlintConfig = defineConfig({
   jsPlugins: [
+    {
+      name: "better-tailwindcss",
+      specifier: fileURLToPath(
+        import.meta.resolve("eslint-plugin-better-tailwindcss")
+      ),
+    },
     {
       name: "react-doctor",
       specifier: fileURLToPath(
@@ -39,6 +126,14 @@ const react: OxlintConfig = defineConfig({
   ],
   plugins: ["react", "jsx-a11y"],
   rules: {
+    "better-tailwindcss/enforce-canonical-classes": tailwindRuleConfig,
+    "better-tailwindcss/enforce-consistent-class-order": tailwindRuleConfig,
+    "better-tailwindcss/enforce-consistent-variant-order": tailwindRuleConfig,
+    "better-tailwindcss/no-concatenated-classes": "error",
+    "better-tailwindcss/no-conflicting-classes": tailwindRuleConfig,
+    "better-tailwindcss/no-deprecated-classes": tailwindRuleConfig,
+    "better-tailwindcss/no-duplicate-classes": "error",
+    "better-tailwindcss/no-unnecessary-whitespace": "error",
     "jsx-a11y/anchor-ambiguous-text": "error",
     "jsx-a11y/aria-role": [
       "error",

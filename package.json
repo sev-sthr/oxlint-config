@@ -52,6 +52,7 @@
   "dependencies": {
     "@oxlint/plugins": "^1.96.0",
     "@shadcn/lint": "^0.2.5",
+    "eslint-plugin-better-tailwindcss": "^4.12.0",
     "oxlint-plugin-react-doctor": "^0.9.23"
   },
   "devDependencies": {
