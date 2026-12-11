@@ -8,6 +8,10 @@ const rulesEntry = import.meta.url.endsWith(".ts")
   : "./rules/index.js";
 
 const typeScriptFiles = ["**/*.{ts,tsx,mts,cts}"];
+const testFiles = [
+  "**/*.{test,spec,test-d,spec-d,integration,e2e}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
+  "**/__tests__/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
+];
 const typeScriptTests = [
   "**/*.{test,spec,integration,e2e}.{ts,tsx,mts,cts}",
   "**/__tests__/**/*.{ts,tsx,mts,cts}",
@@ -69,6 +73,12 @@ const lint: OxlintConfig & {
       },
     },
     {
+      files: testFiles,
+      rules: {
+        "max-nested-callbacks": "off",
+      },
+    },
+    {
       files: typeScriptTests,
       rules: {
         "typescript/no-explicit-any": "off",
@@ -105,7 +115,7 @@ const lint: OxlintConfig & {
   ],
   rules: {
     "array-callback-return": "error",
-    complexity: "error",
+    complexity: ["error", { max: 20, variant: "modified" }],
     curly: "error",
     eqeqeq: "error",
     "id-denylist": ["error", "isRecord", "isObject", "isCollection"],
@@ -114,7 +124,8 @@ const lint: OxlintConfig & {
     "import/no-cycle": "error",
     "import/no-namespace": "error",
     "import/no-self-import": "error",
-    "max-nested-callbacks": "error",
+    "max-depth": "error",
+    "max-nested-callbacks": ["error", 4],
     "no-array-constructor": "error",
     "no-case-declarations": "error",
     "no-console": "error",
