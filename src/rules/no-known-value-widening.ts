@@ -17,6 +17,7 @@ import {
   functionParameterTypeAnnotation,
 } from "./lib/function-parameters.ts";
 import { resolveVariable } from "./lib/scope.ts";
+import { visibleTypeAlias } from "./lib/type-alias-resolution.ts";
 
 type FunctionExpression = ESTree.ArrowFunctionExpression | ESTree.Function;
 
@@ -172,11 +173,48 @@ function variableTypeAnnotation(
     : (functionParameterTypeAnnotation(parameter) ?? null);
 }
 
+function isUnionType(
+  type: ESTree.TSType,
+  environment: TypeEnvironment,
+  resolvingAliases = new Set<string>()
+): boolean {
+  let current = type;
+  while (
+    current.type === "TSParenthesizedType" ||
+    (current.type === "TSTypeOperator" && current.operator === "readonly")
+  ) {
+    current = current.typeAnnotation;
+  }
+  if (current.type === "TSUnionType") {
+    return true;
+  }
+  if (
+    current.type !== "TSTypeReference" ||
+    current.typeName.type !== "Identifier" ||
+    resolvingAliases.has(current.typeName.name)
+  ) {
+    return false;
+  }
+  const alias = visibleTypeAlias(
+    current.typeName.name,
+    current,
+    environment.typeAliases
+  );
+  if (alias === null) {
+    return false;
+  }
+  resolvingAliases.add(current.typeName.name);
+  return isUnionType(alias.typeAnnotation, environment, resolvingAliases);
+}
+
 function hasInformativeType(
   type: ESTree.TSType,
   environment: TypeEnvironment
 ): boolean {
-  return classifyUnsafeDictionaryValue(type, environment) === null;
+  return (
+    !isUnionType(type, environment) &&
+    classifyUnsafeDictionaryValue(type, environment) === null
+  );
 }
 
 function hasKnownCallArgumentEvidence(
