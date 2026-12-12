@@ -74,6 +74,75 @@ function isArrayAnnotation(type: ESTree.TSType): boolean {
   );
 }
 
+const ARRAY_FACTORIES: ReadonlyMap<string, ReadonlyArray<string>> = new Map([
+  ["Array", ["from", "of"]],
+  ["Object", ["entries", "keys", "values"]],
+]);
+
+const ARRAY_PRESERVING_METHODS: ReadonlySet<string> = new Set([
+  "map",
+  "filter",
+  "flatMap",
+  "flat",
+  "slice",
+  "concat",
+  "sort",
+  "reverse",
+  "toSorted",
+  "toReversed",
+  "toSpliced",
+]);
+
+/** `Array.from`, `Array.of` and `Object.keys`, `values` and `entries` on the global, not a local binding. */
+function isArrayFactoryCall(
+  sourceCode: SourceCode,
+  method: { readonly name: string; readonly object: ESTree.Node }
+): boolean {
+  const owner = unwrapArrayExpression(method.object);
+  if (
+    owner.type !== "Identifier" ||
+    ARRAY_FACTORIES.get(owner.name)?.includes(method.name) !== true
+  ) {
+    return false;
+  }
+  const binding = resolveArrayBinding(sourceCode, owner);
+  return binding === null || binding.defs.length === 0;
+}
+
+/** `value.split(",")` or `value.split(/,/)`: a literal separator means `String#split`, which returns an array. */
+function isLiteralSplitCall(
+  node: ESTree.CallExpression,
+  methodName: string
+): boolean {
+  const [separator] = node.arguments;
+  return (
+    methodName === "split" &&
+    separator?.type === "Literal" &&
+    (typeof separator.value === "string" || "regex" in separator)
+  );
+}
+
+function isKnownArrayCall(
+  sourceCode: SourceCode,
+  node: ESTree.CallExpression,
+  visited: Set<Variable>
+): boolean {
+  const method = arrayMethodTarget(node.callee);
+  if (method === null) {
+    return false;
+  }
+  if (
+    isLiteralSplitCall(node, method.name) ||
+    isArrayFactoryCall(sourceCode, method)
+  ) {
+    return true;
+  }
+  return (
+    ARRAY_PRESERVING_METHODS.has(method.name) &&
+    isKnownArrayExpression(sourceCode, method.object, visited)
+  );
+}
+
 /** Recognize local array evidence; unknown receivers and iterator pipelines are deliberately excluded. */
 export function isKnownArrayExpression(
   sourceCode: SourceCode,
@@ -85,21 +154,7 @@ export function isKnownArrayExpression(
     return true;
   }
   if (node.type === "CallExpression") {
-    const method = arrayMethodTarget(node.callee);
-    return (
-      method !== null &&
-      [
-        "map",
-        "filter",
-        "flatMap",
-        "slice",
-        "concat",
-        "toSorted",
-        "toReversed",
-        "toSpliced",
-      ].includes(method.name) &&
-      isKnownArrayExpression(sourceCode, method.object, visited)
-    );
+    return isKnownArrayCall(sourceCode, node, visited);
   }
   if (node.type !== "Identifier") {
     return false;
