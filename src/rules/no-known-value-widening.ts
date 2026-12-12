@@ -11,6 +11,7 @@ import type {
   TypeEnvironment,
   WideningTarget,
 } from "./lib/dictionary-types.ts";
+import { unwrapExpression } from "./lib/expression.ts";
 import {
   containsUnknownType,
   functionParameterBindingName,
@@ -20,20 +21,6 @@ import { resolveVariable } from "./lib/scope.ts";
 import { visibleTypeAlias } from "./lib/type-alias-resolution.ts";
 
 type FunctionExpression = ESTree.ArrowFunctionExpression | ESTree.Function;
-
-function unwrapExpression(expression: ESTree.Expression): ESTree.Expression {
-  let current = expression;
-  while (
-    current.type === "ParenthesizedExpression" ||
-    current.type === "TSAsExpression" ||
-    current.type === "TSSatisfiesExpression" ||
-    current.type === "TSTypeAssertion" ||
-    current.type === "TSNonNullExpression"
-  ) {
-    current = current.expression;
-  }
-  return current;
-}
 
 function variableDeclarator(
   variable: Variable

@@ -29,6 +29,22 @@ tester.run(
         code: "const result = { ...(condition ? {} : { value }) };",
         errors: [error],
       },
+      {
+        code: "const result = { ...(condition ? { value } : ({} as { value?: string })) };",
+        errors: [error],
+      },
+      {
+        code: "const result = { ...(condition ? { value } : ({} satisfies { value?: string })) };",
+        errors: [error],
+      },
+      {
+        code: "const result = { ...((condition ? { value } : {}) as { value?: string }) };",
+        errors: [error],
+      },
+      {
+        code: "const result = { ...(condition ? { value } : {})! };",
+        errors: [error],
+      },
     ],
   }
 );
