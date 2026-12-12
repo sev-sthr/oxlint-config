@@ -27,6 +27,20 @@ tester.run("quality/no-unknown-returns", noUnknownReturnsRule, {
     "type FnConstraint<T extends () => unknown> = T;",
     "type FnDefault<T = () => unknown> = T;",
     "interface Wrapper<T extends (...args: any[]) => unknown> { handler: T; }",
+    `export function read(key: "count"): number;
+export function read(key: "label"): string;
+export function read(key: string): unknown { return registry.get(key); }`,
+    `function read(key: "count"): number;
+function read(key: string): unknown { return registry.get(key); }`,
+    `class Registry {
+  read(key: "count"): number;
+  read(key: "label"): string;
+  read(key: string): unknown { return registry.get(key); }
+}`,
+    `class Registry {
+  static read(key: "count"): number;
+  static read(key: string): unknown { return registry.get(key); }
+}`,
   ],
   invalid: [
     { code: "function load(): unknown { return input; }", errors: [error] },
@@ -68,6 +82,24 @@ tester.run("quality/no-unknown-returns", noUnknownReturnsRule, {
     },
     {
       code: "type MyFn = <T extends () => unknown>() => unknown;",
+      errors: [error],
+    },
+    {
+      code: `export function read(key: "count"): unknown;
+export function read(key: string): unknown { return registry.get(key); }`,
+      errors: [error],
+    },
+    {
+      code: `class Registry {
+  read(key: "count"): unknown;
+  read(key: string): unknown { return registry.get(key); }
+}`,
+      errors: [error],
+    },
+    {
+      code: `function read(key: string): unknown { return registry.get(key); }
+function other(key: "count"): number;
+function other(key: string): number { return 1; }`,
       errors: [error],
     },
   ],

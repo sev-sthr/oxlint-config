@@ -32,6 +32,51 @@ const isInsideTypeParameterBound = (node: ESTree.Node): boolean => {
   return false;
 };
 
+const unwrapExport = (node: ESTree.Node): ESTree.Node | null => {
+  if (
+    node.type === "ExportNamedDeclaration" ||
+    node.type === "ExportDefaultDeclaration"
+  ) {
+    return node.declaration;
+  }
+  return node;
+};
+
+const statementBody = (node: ESTree.Node): Array<ESTree.Node> | null => {
+  if (
+    node.type === "Program" ||
+    node.type === "BlockStatement" ||
+    node.type === "TSModuleBlock"
+  ) {
+    return node.body;
+  }
+  return null;
+};
+
+const previousSibling = (
+  siblings: ReadonlyArray<ESTree.Node> | null,
+  node: ESTree.Node
+): ESTree.Node | null => {
+  const index = siblings?.indexOf(node) ?? -1;
+  return index > 0 && siblings !== null ? siblings[index - 1] : null;
+};
+
+const hasPreviousFunctionOverload = (node: ESTree.Function): boolean => {
+  if (node.type !== "FunctionDeclaration" || node.id === null) {
+    return false;
+  }
+  const declaration =
+    node.parent.type === "ExportNamedDeclaration" ? node.parent : node;
+  const previous = previousSibling(
+    statementBody(declaration.parent),
+    declaration
+  );
+  const overload = previous === null ? null : unwrapExport(previous);
+  return (
+    overload?.type === "TSDeclareFunction" && overload.id?.name === node.id.name
+  );
+};
+
 /** Ban function contracts that return unknown instead of a parsed domain type. */
 export const noUnknownReturnsRule = defineRule({
   meta: {
@@ -72,6 +117,30 @@ export const noUnknownReturnsRule = defineRule({
         return value !== undefined && matches(value);
       });
 
+    const hasPreviousMethodOverload = (node: ESTree.Function): boolean => {
+      const method = node.parent;
+      if (method.type !== "MethodDefinition") {
+        return false;
+      }
+      const classBody = method.parent;
+      if (classBody.type !== "ClassBody") {
+        return false;
+      }
+      const previous = previousSibling(classBody.body, method);
+      const { sourceCode } = context;
+      return (
+        previous?.type === "MethodDefinition" &&
+        previous.value.type === "TSEmptyBodyFunctionExpression" &&
+        previous.kind === method.kind &&
+        previous.static === method.static &&
+        previous.computed === method.computed &&
+        sourceCode.getText(previous.key) === sourceCode.getText(method.key)
+      );
+    };
+
+    const hasPreviousOverload = (node: ESTree.Function): boolean =>
+      hasPreviousFunctionOverload(node) || hasPreviousMethodOverload(node);
+
     const checkReturnType = (node: FunctionWithReturnType) => {
       if (isInsideTypeParameterBound(node)) {
         return;
@@ -97,8 +166,16 @@ export const noUnknownReturnsRule = defineRule({
         );
       },
       ArrowFunctionExpression: checkReturnType,
-      FunctionDeclaration: checkReturnType,
-      FunctionExpression: checkReturnType,
+      FunctionDeclaration(node) {
+        if (!hasPreviousOverload(node)) {
+          checkReturnType(node);
+        }
+      },
+      FunctionExpression(node) {
+        if (!hasPreviousOverload(node)) {
+          checkReturnType(node);
+        }
+      },
       TSCallSignatureDeclaration: checkReturnType,
       TSConstructSignatureDeclaration: checkReturnType,
       TSConstructorType: checkReturnType,
