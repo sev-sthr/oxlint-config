@@ -16,3 +16,14 @@ export function unwrapExpression(
   }
   return current;
 }
+
+/** Strip parentheses while preserving type assertions and other expression wrappers. */
+export function unwrapExpressionParentheses(
+  expression: ESTree.Expression
+): ESTree.Expression {
+  let current = expression;
+  while (current.type === "ParenthesizedExpression") {
+    current = current.expression;
+  }
+  return current;
+}
