@@ -19,6 +19,8 @@ tester.run(
       "const result = { value };",
       "const result = { ...values };",
       "const result = condition ? { value } : {};",
+      "const result = { ...(condition ? { value } : null) };",
+      "const result = { ...(condition ? null : { value }) };",
     ],
     invalid: [
       {
